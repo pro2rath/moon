@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cinematic Teleport</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* --- Cinematic HUD Container --- */
+        #hud {
+            position: absolute;
+            top: 55%; 
+            z-index: 10;
+            pointer-events: none;
+            transition: all 0.01s linear; /* Instant snap for side switching when hidden */
+            max-width: 80%;
+        }
+
+        /* Left Side Variant (Default) */
+        .hud-left {
+            left: 8%;
+            right: auto;
+            text-align: left;
+            transform: translateY(-50%) perspective(600px) rotateY(15deg);
+        }
+
+        /* Right Side Variant */
+        .hud-right {
+            right: 8%;
+            left: auto;
+            text-align: right;
+            transform: translateY(-50%) perspective(600px) rotateY(-15deg);
+        }
+
+        /* The Text Content Wrapper */
+        .message-container {
+            padding: 0;
+            opacity: 0;
+            filter: blur(10px);
+            transition: all 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        /* Slide directions based on parent class will be handled in JS logic or CSS specific combos */
+        .hud-left .message-container { transform: translateX(-80px); }
+        .hud-right .message-container { transform: translateX(80px); }
+
+        .message-container.visible {
+            opacity: 1;
+            filter: blur(0);
+            transform: translateX(0) !important; /* Force reset to center */
+        }
+
+        #status-label {
+            display: inline-block;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 0.9rem;
+            letter-spacing: 4px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            font-weight: 600;
+            padding: 2px 10px;
+        }
+
+        /* Dynamic borders based on side */
+        .hud-left #status-label { border-left: 3px solid #00f3ff; border-right: none; }
+        .hud-right #status-label { border-right: 3px solid #00f3ff; border-left: none; }
+
+        #main-message {
+            color: #ffffff;
+            font-size: 4rem;
+            font-weight: 900;
+            font-style: italic;
+            text-transform: uppercase;
+            text-shadow: 2px 2px 0px rgba(0, 0, 0, 0.5);
+            margin: 0;
+            line-height: 0.9;
+            white-space: nowrap;
+        }
+
+        /* Flash effect for jumps */
+        #flash-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 20;
+            transition: opacity 0.2s ease-out;
+        }
+
+        /* --- MOBILE RESPONSIVENESS --- */
+        @media (max-width: 768px) {
+            #hud {
+                top: 70%; /* Move lower on mobile to see the center tunnel */
+                max-width: 90%;
+            }
+
+            .hud-left {
+                left: 5%;
+                transform: translateY(-50%) perspective(400px) rotateY(5deg); /* Less rotation */
+            }
+
+            .hud-right {
+                right: 5%;
+                transform: translateY(-50%) perspective(400px) rotateY(-5deg); /* Less rotation */
+            }
+
+            #main-message {
+                font-size: 2.2rem; /* Smaller font for mobile */
+                white-space: normal; /* Allow wrapping on very small screens */
+            }
+
+            #status-label {
+                font-size: 0.7rem;
+                letter-spacing: 2px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Scene Container -->
+    <div id="canvas-container"></div>
+    <div id="flash-overlay"></div>
+
+    <!-- HUD Interface -->
+    <div id="hud" class="hud-left">
+        <div class="message-container" id="msgContainer">
+            <span id="status-label">Travel Status</span>
+            <h1 id="main-message">INITIALIZING</h1>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * PART 1: THREE.JS 3D SCENE SETUP
+         */
+        
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.002); 
+
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Optimize for mobile
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        function createCloudTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, 512, 512);
+
+            for(let i=0; i<30; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = Math.random() * 200 + 50;
+                const colors = ['rgba(0, 243, 255, 0.1)', 'rgba(255, 0, 153, 0.1)', 'rgba(0, 255, 100, 0.1)', 'rgba(20, 0, 80, 0.2)'];
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+                grad.addColorStop(0, color);
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.fillStyle = '#ffffff';
+            for(let i=0; i<200; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const size = Math.random() * 1.5;
+                ctx.globalAlpha = Math.random();
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        const points = [];
+        for (let i = 0; i < 50; i++) {
+            const t = i * 0.5;
+            points.push(new THREE.Vector3(Math.sin(t) * 10, Math.cos(t) * 10, i * 40));
+        }
+        const curve = new THREE.CatmullRomCurve3(points);
+        
+        const geometry = new THREE.TubeGeometry(curve, 100, 8, 16, false);
+        const cloudTexture = createCloudTexture();
+        
+        const material = new THREE.MeshBasicMaterial({ 
+            map: cloudTexture,
+            side: THREE.BackSide,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        const tube = new THREE.Mesh(geometry, material);
+        scene.add(tube);
+
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 2000;
+        const starPos = new Float32Array(starCount * 3);
+        
+        for(let i=0; i<starCount * 3; i+=3) {
+            starPos[i] = (Math.random() - 0.5) * 50;
+            starPos[i+1] = (Math.random() - 0.5) * 50;
+            starPos[i+2] = Math.random() * 2000;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.5, transparent: true });
+        const stars = new THREE.Points(starGeo, starMat);
+        scene.add(stars);
+
+
+        let speed = 0.5;
+        let pos = 0;     
+        
+        function animate() {
+            requestAnimationFrame(animate);
+
+            cloudTexture.offset.x -= 0.005 * speed; 
+            cloudTexture.offset.y += 0.002 * speed;
+
+            pos += 0.0005 * speed;
+            if (pos > 1) pos = 0;
+
+            const p1 = curve.getPointAt(pos % 1);
+            const p2 = curve.getPointAt((pos + 0.01) % 1);
+
+            camera.position.copy(p1);
+            camera.lookAt(p2);
+
+            tube.rotation.z += 0.005 * speed;
+
+            const positions = stars.geometry.attributes.position.array;
+            for(let i=2; i<positions.length; i+=3) {
+                positions[i] -= 5 * speed;
+                if (positions[i] < camera.position.z - 50) {
+                    positions[i] = camera.position.z + 500;
+                }
+            }
+            stars.geometry.attributes.position.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+
+        /**
+         * PART 2: LOGIC & HUD
+         */
+
+        const messages = [
+            { text: "LIFTOFF", label: "Leaving Atmosphere" }, 
+            { text: "ORBIT EXIT", label: "Velocity Increasing" }, 
+            { text: "HYPERDRIVE", label: "Light Speed Engaged" }, 
+            { text: "MILKY WAY", label: "Sector 7G" }, 
+            { text: "DEEP VOID", label: "Intergalactic Space" }, 
+            { text: "APPROACHING", label: "Andromeda Galaxy" }, 
+            { text: "ARRIVAL", label: "Sequence Complete" } 
+        ];
+
+        const totalTime = 21;
+        let currentTime = 0;
+        let msgIndex = -1;
+
+        const domMsgText = document.getElementById('main-message');
+        const domLabel = document.getElementById('status-label');
+        const domContainer = document.getElementById('msgContainer');
+        const domHud = document.getElementById('hud');
+        const domFlash = document.getElementById('flash-overlay');
+
+        const hudInterval = setInterval(() => {
+            currentTime += 0.1;
+
+            // Speed Control
+            if (currentTime > 5 && currentTime < 15) {
+                speed = 4.0; 
+            } else if (currentTime > 18) {
+                speed = 0.5; 
+            } else {
+                speed = 2.0; 
+            }
+
+            // Message Logic (Every 3 seconds)
+            let currentBlock = Math.floor(currentTime / 3);
+            
+            if (currentBlock > msgIndex && currentBlock < messages.length) {
+                msgIndex = currentBlock;
+                updateMessage(messages[msgIndex]);
+            }
+
+            if (currentTime >= totalTime) {
+                clearInterval(hudInterval);
+                finishSequence();
+            }
+
+        }, 100);
+
+        function updateMessage(msgData) {
+            // Flash screen
+            domFlash.style.opacity = 0.15;
+            setTimeout(() => domFlash.style.opacity = 0, 100);
+
+            // 1. Animate Out
+            domContainer.classList.remove('visible');
+
+            // 2. Wait for fade out, then switch sides and content
+            setTimeout(() => {
+                // Switch Sides: Even numbers = Left, Odd numbers = Right
+                if (msgIndex % 2 === 0) {
+                    domHud.classList.remove('hud-right');
+                    domHud.classList.add('hud-left');
+                } else {
+                    domHud.classList.remove('hud-left');
+                    domHud.classList.add('hud-right');
+                }
+
+                // Update Text
+                domMsgText.innerText = msgData.text;
+                domLabel.innerText = msgData.label;
+                
+                // Color logic
+                let accentColor = "#00f3ff"; // Default Blue
+                if (msgIndex >= 2 && msgIndex < 5) accentColor = "#ff0099"; // Pink for middle
+                if (msgIndex >= 5) accentColor = "#00ff66"; // Green for end
+
+                domMsgText.style.color = accentColor;
+                
+                // Update border color based on side
+                if (domHud.classList.contains('hud-left')) {
+                    domLabel.style.borderLeftColor = accentColor;
+                    domLabel.style.borderRightColor = "transparent";
+                } else {
+                    domLabel.style.borderRightColor = accentColor;
+                    domLabel.style.borderLeftColor = "transparent";
+                }
+
+                // 3. Animate In
+                // Small delay to ensure CSS class swap is rendered
+                requestAnimationFrame(() => {
+                    domContainer.classList.add('visible');
+                });
+            }, 300);
+        }
+
+        function finishSequence() {
+            domMsgText.innerText = "COMPLETE";
+            domLabel.innerText = "Galaxy X-99 Reached";
+            domMsgText.style.color = "#00ff66";
+            domLabel.style.borderRightColor = "#00ff66"; // Assume right side finish or force it
+            domContainer.classList.add('visible');
+            
+            domFlash.style.opacity = 1;
+            setTimeout(() => domFlash.style.opacity = 0, 1000);
+        }
+
+        setTimeout(() => {
+            msgIndex = 0;
+            updateMessage(messages[0]);
+        }, 100);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        setTimeout(() => {
+            window.location.href = "space.html";
+        },22000)
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Command Prompt</title>
+    <style>
+        :root {
+            --term-bg: #0c0c0c;
+            --term-color: #cccccc; /* Classic CMD gray */
+            --term-font: Consolas, "Lucida Console", "Courier New", monospace;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            font-family: var(--term-font);
+            background-color: var(--term-bg);
+        }
+
+        /* --- Terminal Styles --- */
+        #terminal-view {
+            background-color: var(--term-bg);
+            color: var(--term-color);
+            height: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            font-size: 16px;
+            overflow-y: auto;
+        }
+
+        .output-line {
+            white-space: pre-wrap;
+            line-height: 1.2;
+            margin: 0;
+            min-height: 1.2em; /* Ensure empty lines have height */
+        }
+
+        .input-line {
+            display: flex;
+            align-items: center;
+            margin-top: 5px;
+        }
+
+        .prompt {
+            margin-right: 0px;
+        }
+
+        #user-input {
+            background: transparent;
+            border: none;
+            color: var(--term-color);
+            font-family: var(--term-font);
+            font-size: 16px;
+            outline: none;
+            flex-grow: 1;
+            padding: 0;
+            margin: 0;
+            caret-color: var(--term-color);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="terminal-view">
+        <div id="output-area"></div>
+        <div class="input-line" id="input-container" style="display:none;">
+            <span class="prompt">C:\Users\Admin&gt;</span>
+            <input type="text" id="user-input" autocomplete="off" spellcheck="false" autofocus>
+        </div>
+    </div>
+
+    <script>
+        const outputArea = document.getElementById('output-area');
+        const inputContainer = document.getElementById('input-container');
+        const userInput = document.getElementById('user-input');
+
+        // Helper to append a line instantly
+        function appendLine(text) {
+            const line = document.createElement('div');
+            line.className = 'output-line';
+            line.textContent = text;
+            outputArea.appendChild(line);
+            window.scrollTo(0, document.body.scrollHeight);
+        }
+
+        // Helper for typewriter effect (character by character)
+        async function typeLine(text, speed = 30) {
+            const line = document.createElement('div');
+            line.className = 'output-line';
+            outputArea.appendChild(line);
+            
+            for (let char of text) {
+                line.textContent += char;
+                window.scrollTo(0, document.body.scrollHeight);
+                await new Promise(r => setTimeout(r, speed));
+            }
+            // Add a small pause after the line is finished
+            await new Promise(r => setTimeout(r, 100)); 
+        }
+
+        const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+        async function initTerminal() {
+            appendLine("Microsoft Windows [Version 10.0.19045.3693]");
+            appendLine("(c) Microsoft Corporation. All rights reserved.");
+            appendLine(""); 
+            
+            await wait(500);
+            
+            inputContainer.style.display = 'flex';
+            userInput.focus();
+        }
+
+        // Handle user input
+        userInput.addEventListener('keydown', async function(e) {
+            if (e.key === 'Enter') {
+                const name = this.value.trim();
+                
+                // Disable input temporarily
+                this.disabled = true;
+                
+                // Move input to history
+                const userLine = document.createElement('div');
+                userLine.className = 'output-line';
+                userLine.textContent = `C:\\Users\\Admin> ${name}`;
+                outputArea.appendChild(userLine);
+                
+                // Hide input line while processing
+                inputContainer.style.display = 'none';
+                this.value = '';
+
+                await processName(name);
+            }
+        });
+
+        async function processName(name) {
+            appendLine(""); // Blank line for spacing
+
+            if (name.toLowerCase() === 'amro') {
+                // Success - Type the quote slowly
+                await wait(500);
+                
+                // Typing the quote with effect
+                await typeLine('"Success is not final, failure is not fatal:', 40);
+                await typeLine(' It is the courage to continue that counts."', 40);
+                await typeLine('      - Winston Churchill', 40);
+                
+                appendLine("");
+                appendLine("Redirecting in 5 seconds...");
+                
+                // Wait 5 seconds
+                await wait(5000);
+                
+                // Redirect
+                window.location.href = 'eg.html';
+
+            } else {
+                // Failure
+                appendLine(`'${name}' is not recognized as an internal or external command,`);
+                appendLine("operable program or batch file.");
+                appendLine("");
+                
+                await wait(200);
+                
+                // Reset input
+                inputContainer.style.display = 'flex';
+                userInput.disabled = false;
+                userInput.focus();
+            }
+        }
+
+        window.onload = initTerminal;
+        document.addEventListener('click', () => {
+            if(!userInput.disabled) userInput.focus();
+        });
+
+    </script>
+</body>
+</html>
